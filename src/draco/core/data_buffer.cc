@@ -15,6 +15,8 @@
 #include "draco/core/data_buffer.h"
 
 #include <algorithm>
+#include <cstdint>
+#include <limits>
 
 namespace draco {
 
@@ -26,28 +28,42 @@ bool DataBuffer::Update(const void* data, int64_t size) {
 }
 
 bool DataBuffer::Update(const void* data, int64_t size, int64_t offset) {
+  if (size < 0 || offset < 0 ||
+      size > std::numeric_limits<int64_t>::max() - offset) {
+    return false;
+  }
+  const uint64_t required_size =
+      static_cast<uint64_t>(size) + static_cast<uint64_t>(offset);
+  if (required_size >
+          static_cast<uint64_t>(std::numeric_limits<size_t>::max()) ||
+      required_size > static_cast<uint64_t>(data_.max_size())) {
+    return false;
+  }
+  const size_t new_size = static_cast<size_t>(required_size);
   if (data == nullptr) {
-    if (size + offset < 0) {
-      return false;
-    }
     // If no data is provided, just resize the buffer.
-    data_.resize(size + offset);
+    data_.resize(new_size);
   } else {
-    if (size < 0) {
-      return false;
+    if (new_size > data_.size()) {
+      data_.resize(new_size);
     }
-    if (size + offset > static_cast<int64_t>(data_.size())) {
-      data_.resize(size + offset);
+    if (size > 0) {
+      const uint8_t* const byte_data = static_cast<const uint8_t*>(data);
+      std::copy(byte_data, byte_data + size, data_.data() + offset);
     }
-    const uint8_t* const byte_data = static_cast<const uint8_t*>(data);
-    std::copy(byte_data, byte_data + size, data_.data() + offset);
   }
   descriptor_.buffer_update_count++;
   return true;
 }
 
 void DataBuffer::Resize(int64_t size) {
-  data_.resize(size);
+  if (size < 0 ||
+      static_cast<uint64_t>(size) >
+          static_cast<uint64_t>(std::numeric_limits<size_t>::max()) ||
+      static_cast<uint64_t>(size) > static_cast<uint64_t>(data_.max_size())) {
+    return;
+  }
+  data_.resize(static_cast<size_t>(size));
   descriptor_.buffer_update_count++;
 }
 

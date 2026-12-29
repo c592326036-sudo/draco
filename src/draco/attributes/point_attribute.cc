@@ -14,6 +14,9 @@
 //
 #include "draco/attributes/point_attribute.h"
 
+#include <algorithm>
+#include <cstdint>
+#include <limits>
 #include <tuple>
 #include <unordered_map>
 using std::unordered_map;
@@ -68,8 +71,23 @@ bool PointAttribute::Reset(size_t num_attribute_values) {
   if (attribute_buffer_ == nullptr) {
     attribute_buffer_ = std::unique_ptr<DataBuffer>(new DataBuffer());
   }
-  const int64_t entry_size = DataTypeLength(data_type()) * num_components();
-  if (!attribute_buffer_->Update(nullptr, num_attribute_values * entry_size)) {
+  const int32_t data_type_length = DataTypeLength(data_type());
+  if (data_type_length <= 0 || num_components() == 0) {
+    return false;
+  }
+  const int64_t entry_size =
+      static_cast<int64_t>(data_type_length) * num_components();
+  const uint64_t max_bytes =
+      std::min(static_cast<uint64_t>(std::numeric_limits<int64_t>::max()),
+               static_cast<uint64_t>(std::numeric_limits<size_t>::max()));
+  if (static_cast<uint64_t>(num_attribute_values) >
+          std::numeric_limits<uint32_t>::max() ||
+      static_cast<uint64_t>(num_attribute_values) >
+          max_bytes / static_cast<uint64_t>(entry_size)) {
+    return false;
+  }
+  if (!attribute_buffer_->Update(
+          nullptr, static_cast<int64_t>(num_attribute_values) * entry_size)) {
     return false;
   }
   // Assign the new buffer to the parent attribute.
@@ -79,8 +97,22 @@ bool PointAttribute::Reset(size_t num_attribute_values) {
 }
 
 void PointAttribute::Resize(size_t new_num_unique_entries) {
+  if (attribute_buffer_ == nullptr || byte_stride() < 0 ||
+      static_cast<uint64_t>(new_num_unique_entries) >
+          std::numeric_limits<uint32_t>::max()) {
+    return;
+  }
+  const uint64_t max_bytes =
+      std::min(static_cast<uint64_t>(std::numeric_limits<int64_t>::max()),
+               static_cast<uint64_t>(std::numeric_limits<size_t>::max()));
+  if (byte_stride() > 0 &&
+      static_cast<uint64_t>(new_num_unique_entries) >
+          max_bytes / static_cast<uint64_t>(byte_stride())) {
+    return;
+  }
   num_unique_entries_ = static_cast<uint32_t>(new_num_unique_entries);
-  attribute_buffer_->Resize(new_num_unique_entries * byte_stride());
+  attribute_buffer_->Resize(
+      static_cast<int64_t>(new_num_unique_entries) * byte_stride());
 }
 
 #ifdef DRACO_ATTRIBUTE_VALUES_DEDUPLICATION_SUPPORTED

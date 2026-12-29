@@ -14,6 +14,9 @@
 //
 #include "draco/compression/attributes/sequential_attribute_decoder.h"
 
+#include <cstdint>
+#include <limits>
+
 namespace draco {
 
 SequentialAttributeDecoder::SequentialAttributeDecoder()
@@ -99,17 +102,39 @@ bool SequentialAttributeDecoder::InitPredictionScheme(
 
 bool SequentialAttributeDecoder::DecodeValues(
     const std::vector<PointIndex>& point_ids, DecoderBuffer* in_buffer) {
-  const int32_t num_values = static_cast<uint32_t>(point_ids.size());
-  const int entry_size = static_cast<int>(attribute_->byte_stride());
+  if (attribute_ == nullptr || attribute_->buffer() == nullptr ||
+      in_buffer == nullptr) {
+    return false;
+  }
+  const int64_t stride = attribute_->byte_stride();
+  if (stride <= 0 ||
+      static_cast<uint64_t>(stride) >
+          static_cast<uint64_t>(std::numeric_limits<size_t>::max())) {
+    return false;
+  }
+  const size_t num_values = point_ids.size();
+  if (num_values == 0) {
+    return true;
+  }
+  const size_t entry_size = static_cast<size_t>(stride);
+  const size_t buffer_size = attribute_->buffer()->data_size();
+  if (num_values > buffer_size / entry_size) {
+    return false;
+  }
   std::unique_ptr<uint8_t[]> value_data_ptr(new uint8_t[entry_size]);
   uint8_t* const value_data = value_data_ptr.get();
-  int out_byte_pos = 0;
+  size_t out_byte_pos = 0;
   // Decode raw attribute values in their original format.
-  for (int i = 0; i < num_values; ++i) {
+  for (size_t i = 0; i < num_values; ++i) {
     if (!in_buffer->Decode(value_data, entry_size)) {
       return false;
     }
-    attribute_->buffer()->Write(out_byte_pos, value_data, entry_size);
+    if (out_byte_pos > buffer_size ||
+        entry_size > buffer_size - out_byte_pos) {
+      return false;
+    }
+    attribute_->buffer()->Write(static_cast<int64_t>(out_byte_pos), value_data,
+                                entry_size);
     out_byte_pos += entry_size;
   }
   return true;
